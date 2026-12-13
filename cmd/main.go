@@ -19,8 +19,7 @@ import (
 	"github.com/nicklaw5/helix/v2"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/robfig/cron/v3"
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapio"
+	"log/slog"
 
 	"github.com/Zozman/stream-webpage-container/twitch"
 	"github.com/Zozman/stream-webpage-container/utils"
@@ -101,7 +100,7 @@ func (s *StreamState) setStreamRunning(cancelFunc context.CancelFunc, chromeCanc
 
 // stopStream ends the current stream if it's running: cancels Chrome contexts,
 // terminates FFmpeg gracefully, then kills all Xvfb processes.
-func (s *StreamState) stopStream(logger *zap.Logger) {
+func (s *StreamState) stopStream(logger *slog.Logger) {
 	s.mu.Lock()
 
 	if !s.isRunning {
@@ -126,7 +125,7 @@ func (s *StreamState) stopStream(logger *zap.Logger) {
 
 	for i, cancel := range chromeCancels {
 		if cancel != nil {
-			logger.Debug("Cancelling Chrome context", zap.Int("index", i))
+			logger.Debug("Cancelling Chrome context", slog.Int("index", i))
 			cancel()
 		}
 	}
@@ -144,7 +143,7 @@ func (s *StreamState) stopStream(logger *zap.Logger) {
 
 	for i, cmd := range xvfbCmds {
 		if cmd != nil && cmd.Process != nil {
-			logger.Debug("Killing Xvfb process", zap.Int("display", BaseDisplayNumber+i))
+			logger.Debug("Killing Xvfb process", slog.Int("display", BaseDisplayNumber+i))
 			_ = cmd.Process.Kill()
 			go func(c *exec.Cmd) { _, _ = c.Process.Wait() }(cmd)
 		}
@@ -190,22 +189,23 @@ func main() {
 
 	config, err := loadConfig(ctx)
 	if err != nil {
-		logger.Fatal("Failed to load configuration", zap.Error(err))
+		logger.Error("Failed to load configuration", slog.Any("error", err))
+		os.Exit(1)
 	}
 
 	logger.Debug("Starting webpage stream capture",
-		zap.String("webpage", config.WebpageURL),
-		zap.String("rtmp", config.RTMPURL),
-		zap.Int("numOutputs", len(config.Outputs)))
+		slog.String("webpage", config.WebpageURL),
+		slog.String("rtmp", config.RTMPURL),
+		slog.Int("numOutputs", len(config.Outputs)))
 
 	for i, out := range config.Outputs {
 		logger.Debug("Output configuration",
-			zap.Int("index", i),
-			zap.Int("width", out.Width),
-			zap.Int("height", out.Height),
-			zap.Int("framerate", out.Framerate),
-			zap.String("videoBitrate", out.VideoBitrate),
-			zap.String("name", out.Name))
+			slog.Int("index", i),
+			slog.Int("width", out.Width),
+			slog.Int("height", out.Height),
+			slog.Int("framerate", out.Framerate),
+			slog.String("videoBitrate", out.VideoBitrate),
+			slog.String("name", out.Name))
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -213,7 +213,7 @@ func main() {
 
 	serverPort := utils.GetEnvOrDefault("PORT", "8080")
 	serverAddress := "0.0.0.0:" + serverPort
-	logger.Info("Starting HTTP server", zap.String("address", serverAddress))
+	logger.Info("Starting HTTP server", slog.String("address", serverAddress))
 
 	setupHTTPRoutes()
 
@@ -223,7 +223,7 @@ func main() {
 
 	go func() {
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("HTTP server error", zap.Error(err))
+			logger.Error("HTTP server error", slog.Any("error", err))
 		}
 	}()
 
@@ -242,7 +242,7 @@ func main() {
 		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer shutdownCancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			logger.Error("Failed to shutdown HTTP server", zap.Error(err))
+			logger.Error("Failed to shutdown HTTP server", slog.Any("error", err))
 		}
 		cancel()
 	}()
@@ -260,7 +260,7 @@ func main() {
 			// stale config causes FFmpeg to fail immediately on reconnect.
 			freshConfig, err := loadConfig(ctx)
 			if err != nil {
-				logger.Error("Failed to load configuration, will retry in 5 seconds", zap.Error(err))
+				logger.Error("Failed to load configuration, will retry in 5 seconds", slog.Any("error", err))
 				select {
 				case <-time.After(5 * time.Second):
 				case <-ctx.Done():
@@ -275,7 +275,7 @@ func main() {
 					logger.Info("Stream stopped due to context cancellation")
 					return
 				}
-				logger.Info("Stream ended, will restart in 5 seconds", zap.Error(err))
+				logger.Info("Stream ended, will restart in 5 seconds", slog.Any("error", err))
 				select {
 				case <-time.After(5 * time.Second):
 				case <-ctx.Done():
@@ -427,25 +427,29 @@ func loadConfig(ctx context.Context) (*Config, error) {
 			}
 		}
 
+		maxTracksAttr := slog.Any("maxTracks", nil)
+		if opts.MaxTracks != nil {
+			maxTracksAttr = slog.Int("maxTracks", *opts.MaxTracks)
+		}
 		logger.Info("Enhanced Broadcasting enabled, calling Twitch Go Live API...",
-			zap.Intp("maxTracks", opts.MaxTracks),
-			zap.Int("canvasWidth", opts.CanvasWidth),
-			zap.Int("canvasHeight", opts.CanvasHeight),
-			zap.Int("framerate", opts.Framerate),
-			zap.Bool("portrait", opts.PortraitCanvas != nil))
+			maxTracksAttr,
+			slog.Int("canvasWidth", opts.CanvasWidth),
+			slog.Int("canvasHeight", opts.CanvasHeight),
+			slog.Int("framerate", opts.Framerate),
+			slog.Bool("portrait", opts.PortraitCanvas != nil))
 		goLiveResp, err := twitch.CallGoLiveAPI(ctx, streamKey, opts)
 		if err != nil {
 			logger.Warn("Go Live API call failed, falling back to standard configuration",
-				zap.Error(err))
+				slog.Any("error", err))
 		} else {
 			if err := applyGoLiveConfig(ctx, config, goLiveResp); err != nil {
 				logger.Warn("Failed to apply Go Live API configuration, falling back",
-					zap.Error(err))
+					slog.Any("error", err))
 			} else {
 				logger.Info("Enhanced Broadcasting configured from Go Live API",
-					zap.String("configId", goLiveResp.Meta.ConfigID),
-					zap.Int("numTracks", len(config.Outputs)),
-					zap.String("rtmpURL", config.RTMPURL))
+					slog.String("configId", goLiveResp.Meta.ConfigID),
+					slog.Int("numTracks", len(config.Outputs)),
+					slog.String("rtmpURL", config.RTMPURL))
 				return config, nil
 			}
 		}
@@ -465,10 +469,10 @@ func loadConfig(ctx context.Context) (*Config, error) {
 		for i := range outputs {
 			if outputs[i].Resolution != "" && outputs[i].Width > 0 && outputs[i].Height > 0 {
 				logger.Warn("Output specifies both resolution and width/height; explicit dimensions take priority",
-					zap.Int("index", i),
-					zap.String("resolution", outputs[i].Resolution),
-					zap.Int("width", outputs[i].Width),
-					zap.Int("height", outputs[i].Height))
+					slog.Int("index", i),
+					slog.String("resolution", outputs[i].Resolution),
+					slog.Int("width", outputs[i].Width),
+					slog.Int("height", outputs[i].Height))
 			}
 			if outputs[i].Resolution != "" && (outputs[i].Width == 0 || outputs[i].Height == 0) {
 				w, h, err := resolveResolution(outputs[i].Resolution)
@@ -502,21 +506,21 @@ func loadConfig(ctx context.Context) (*Config, error) {
 		}
 
 		config.Outputs = outputs
-		logger.Info("Loaded multi-output configuration from STREAM_OUTPUTS", zap.Int("numOutputs", len(outputs)))
+		logger.Info("Loaded multi-output configuration from STREAM_OUTPUTS", slog.Int("numOutputs", len(outputs)))
 	} else {
 		resolution := utils.GetEnvOrDefault("RESOLUTION", DefaultResolution)
 		framerate := utils.GetEnvOrDefault("FRAMERATE", DefaultFramerate)
 
 		w, h, err := resolveResolution(resolution)
 		if err != nil {
-			logger.Warn("Unsupported resolution, defaulting to 720p", zap.String("resolution", resolution))
+			logger.Warn("Unsupported resolution, defaulting to 720p", slog.String("resolution", resolution))
 			w, h = 1280, 720
 			resolution = "720p"
 		}
 
 		fr, err := strconv.Atoi(framerate)
 		if err != nil || (fr != 30 && fr != 60) {
-			logger.Warn("Unsupported framerate, defaulting to 30fps", zap.String("framerate", framerate))
+			logger.Warn("Unsupported framerate, defaulting to 30fps", slog.String("framerate", framerate))
 			fr = 30
 		}
 
@@ -531,10 +535,10 @@ func loadConfig(ctx context.Context) (*Config, error) {
 		}
 		config.Outputs = []StreamOutput{output}
 		logger.Info("Using single-output configuration from RESOLUTION/FRAMERATE",
-			zap.String("resolution", resolution),
-			zap.Int("width", w),
-			zap.Int("height", h),
-			zap.Int("framerate", fr))
+			slog.String("resolution", resolution),
+			slog.Int("width", w),
+			slog.Int("height", h),
+			slog.Int("framerate", fr))
 	}
 
 	return config, nil
@@ -625,20 +629,20 @@ func applyGoLiveConfig(ctx context.Context, config *Config, resp *twitch.GoLiveR
 		outputs = append(outputs, output)
 
 		logger.Debug("Enhanced Broadcasting track configured",
-			zap.Int("index", i),
-			zap.Int("width", enc.Width),
-			zap.Int("height", enc.Height),
-			zap.Int("framerate", framerate),
-			zap.String("bitrate", bitrate),
-			zap.Int("display", output.Display),
-			zap.Bool("isSecondary", output.SourceDisplay != 0))
+			slog.Int("index", i),
+			slog.Int("width", enc.Width),
+			slog.Int("height", enc.Height),
+			slog.Int("framerate", framerate),
+			slog.String("bitrate", bitrate),
+			slog.Int("display", output.Display),
+			slog.Bool("isSecondary", output.SourceDisplay != 0))
 	}
 
 	config.Outputs = outputs
 
 	if resp.Status.Result == "warning" {
 		logger.Warn("Go Live API returned a warning",
-			zap.String("message", resp.Status.HTMLEnUS))
+			slog.String("message", resp.Status.HTMLEnUS))
 	}
 
 	return nil
@@ -651,7 +655,7 @@ func startXvfb(ctx context.Context, output StreamOutput) (*exec.Cmd, error) {
 	displayNum := output.Display
 	screenSize := fmt.Sprintf("%dx%dx24", output.Width, output.Height)
 
-	logger.Info("Starting Xvfb", zap.Int("display", displayNum), zap.String("screenSize", screenSize))
+	logger.Info("Starting Xvfb", slog.Int("display", displayNum), slog.String("screenSize", screenSize))
 
 	// Remove stale lock/socket files that may remain after a SIGKILL
 	lockFile := fmt.Sprintf("/tmp/.X%d-lock", displayNum)
@@ -679,7 +683,7 @@ func startXvfb(ctx context.Context, output StreamOutput) (*exec.Cmd, error) {
 	for time.Now().Before(deadline) {
 		checkCmd := exec.CommandContext(ctx, "xdpyinfo", "-display", displayStr)
 		if err := checkCmd.Run(); err == nil {
-			logger.Debug("Xvfb ready", zap.Int("display", displayNum))
+			logger.Debug("Xvfb ready", slog.Int("display", displayNum))
 			return cmd, nil
 		}
 		time.Sleep(500 * time.Millisecond)
@@ -727,9 +731,9 @@ func streamWebpage(ctx context.Context, config *Config) error {
 	for i, output := range config.Outputs {
 		if output.SourceDisplay != 0 {
 			logger.Debug("Skipping Xvfb/Chrome for secondary track (shares primary capture)",
-				zap.Int("index", i),
-				zap.Int("sourceDisplay", output.SourceDisplay),
-				zap.String("name", output.Name))
+				slog.Int("index", i),
+				slog.Int("sourceDisplay", output.SourceDisplay),
+				slog.String("name", output.Name))
 			continue
 		}
 
@@ -755,15 +759,15 @@ func streamWebpage(ctx context.Context, config *Config) error {
 	}
 
 	logger.Info("Capture instances started",
-		zap.Int("chromeInstances", len(chromeCancels)),
-		zap.Int("totalTracks", len(config.Outputs)))
+		slog.Int("chromeInstances", len(chromeCancels)),
+		slog.Int("totalTracks", len(config.Outputs)))
 
 	refreshIntervalStr := utils.GetEnvOrDefault("WEBPAGE_REFRESH_INTERVAL", "")
 	if refreshIntervalStr != "" {
 		refreshInterval, err := strconv.Atoi(refreshIntervalStr)
 		if err != nil || refreshInterval <= 0 {
 			logger.Warn("Invalid WEBPAGE_REFRESH_INTERVAL value, automatic refresh disabled",
-				zap.String("invalidValue", refreshIntervalStr), zap.Error(err))
+				slog.String("invalidValue", refreshIntervalStr), slog.Any("error", err))
 		} else {
 			logger.Info("Automatic browser refresh is configured but requires chromedp context per instance (managed internally)")
 		}
@@ -781,11 +785,11 @@ func startChrome(ctx context.Context, config *Config, output StreamOutput, isPri
 	displayStr := fmt.Sprintf(":%d", output.Display)
 
 	logger.Info("Starting Chrome browser",
-		zap.String("url", config.WebpageURL),
-		zap.Int("display", output.Display),
-		zap.Int("width", output.Width),
-		zap.Int("height", output.Height),
-		zap.Bool("primary", isPrimary))
+		slog.String("url", config.WebpageURL),
+		slog.Int("display", output.Display),
+		slog.Int("width", output.Width),
+		slog.Int("height", output.Height),
+		slog.Bool("primary", isPrimary))
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.Flag("headless", false),
@@ -845,7 +849,7 @@ func startChrome(ctx context.Context, config *Config, output StreamOutput, isPri
 					case <-ticker.C:
 						if err := chromedp.Do(chromeCtx, chromedp.Reload()); err != nil {
 							logger.Error("Failed to refresh browser page",
-								zap.Int("display", output.Display), zap.Error(err))
+								slog.Int("display", output.Display), slog.Any("error", err))
 						}
 					case <-ctx.Done():
 						return
@@ -855,7 +859,7 @@ func startChrome(ctx context.Context, config *Config, output StreamOutput, isPri
 		}
 	}
 
-	logger.Debug("Chrome started successfully", zap.Int("display", output.Display))
+	logger.Debug("Chrome started successfully", slog.Int("display", output.Display))
 	return combinedCancel, nil
 }
 
@@ -875,7 +879,7 @@ func extractNumberFromBitrate(bitrate string) int {
 // single Enhanced RTMP multitrack FLV stream.
 func startFFmpegStream(ctx context.Context, config *Config, streamCancel context.CancelFunc, chromeCancels []context.CancelFunc, xvfbCmds []*exec.Cmd) error {
 	logger := utils.GetLoggerFromContext(ctx)
-	logger.Info("Starting FFmpeg stream", zap.Int("numTracks", len(config.Outputs)))
+	logger.Info("Starting FFmpeg stream", slog.Int("numTracks", len(config.Outputs)))
 
 	var args []string
 
@@ -1046,13 +1050,13 @@ func startFFmpegStream(ctx context.Context, config *Config, streamCancel context
 		config.RTMPURL,
 	)
 
-	zapWriter := &zapio.Writer{Log: logger, Level: zap.DebugLevel}
+	ffmpegLogWriter := &utils.LogWriter{Logger: logger, Level: slog.LevelDebug}
 
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
-	cmd.Stdout = zapWriter
-	cmd.Stderr = zapWriter
+	cmd.Stdout = ffmpegLogWriter
+	cmd.Stderr = ffmpegLogWriter
 
-	logger.Debug("Starting FFmpeg with command", zap.Strings("args", args))
+	logger.Debug("Starting FFmpeg with command", slog.Any("args", args))
 
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("failed to start ffmpeg: %w", err)
@@ -1065,7 +1069,7 @@ func startFFmpegStream(ctx context.Context, config *Config, streamCancel context
 			select {
 			case <-ticker.C:
 				if cmd.Process != nil && cmd.ProcessState == nil {
-					zapWriter.Sync()
+					ffmpegLogWriter.Sync()
 				} else {
 					return
 				}
@@ -1109,39 +1113,39 @@ func setupStreamStatusChecker(ctx context.Context, config *Config) *cron.Cron {
 
 	twitchChannel := utils.GetEnvOrDefault("TWITCH_CHANNEL", "")
 	if twitchChannel != "" {
-		logger.Info("Setting up stream status checker for Twitch channel", zap.String("channel", twitchChannel))
+		logger.Info("Setting up stream status checker for Twitch channel", slog.String("channel", twitchChannel))
 
 		cronString := utils.GetEnvOrDefault("STATUS_CRON_SCHEDULE", DefaultCheckStreamCronString)
 		if _, err := cron.ParseStandard(cronString); err != nil {
-			logger.Error("Invalid status cron schedule string, using default", zap.String("cronString", cronString), zap.Error(err))
+			logger.Error("Invalid status cron schedule string, using default", slog.String("cronString", cronString), slog.Any("error", err))
 			cronString = DefaultCheckStreamCronString
 		}
-		logger.Debug("Using cron schedule for stream status checker", zap.String("cronString", cronString))
+		logger.Debug("Using cron schedule for stream status checker", slog.String("cronString", cronString))
 
 		c := cron.New()
 		c.AddFunc(cronString, func() {
-			logger.Info("Checking Twitch stream status", zap.String("channel", twitchChannel))
+			logger.Info("Checking Twitch stream status", slog.String("channel", twitchChannel))
 
 			client := twitch.GetClient(ctx)
 			resp, err := client.GetStreams(&helix.StreamsParams{
 				UserLogins: []string{twitchChannel},
 			})
 			if err != nil {
-				logger.Error("Failed to get Twitch stream status", zap.Error(err))
+				logger.Error("Failed to get Twitch stream status", slog.Any("error", err))
 				return
 			}
 
 			if len(resp.Data.Streams) == 0 {
 				logger.Warn("Stream is not live, restarting...")
 				if err := RestartStream(ctx, config); err != nil {
-					logger.Error("Failed to restart stream", zap.Error(err))
+					logger.Error("Failed to restart stream", slog.Any("error", err))
 				}
 			} else {
-				logger.Info("Stream is live", zap.String("title", resp.Data.Streams[0].Title))
+				logger.Info("Stream is live", slog.String("title", resp.Data.Streams[0].Title))
 			}
 		})
 		c.Start()
-		logger.Info("Stream status checker started", zap.String("cronString", cronString))
+		logger.Info("Stream status checker started", slog.String("cronString", cronString))
 		return c
 	} else {
 		logger.Debug("Stream status checker not configured, skipping setup")

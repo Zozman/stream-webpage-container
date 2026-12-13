@@ -8,7 +8,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"go.uber.org/zap"
+	"log/slog"
 
 	"github.com/Zozman/stream-webpage-container/utils"
 )
@@ -27,7 +27,7 @@ func TestRestartStream(t *testing.T) {
 	t.Cleanup(resetGlobalStreamState)
 
 	t.Run("Restart Stream Successfully", func(t *testing.T) {
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config := &Config{
@@ -79,7 +79,7 @@ func TestStopCurrentStream(t *testing.T) {
 	t.Cleanup(resetGlobalStreamState)
 
 	t.Run("Stop Current Stream", func(t *testing.T) {
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		_, cancel := context.WithCancel(context.Background())
@@ -107,7 +107,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("FRAMERATE", "")
 		t.Setenv("STREAM_OUTPUTS", "")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
@@ -139,7 +139,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("FRAMERATE", "60")
 		t.Setenv("STREAM_OUTPUTS", "")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
@@ -170,7 +170,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("STREAM_OUTPUTS", outputs)
 		t.Setenv("RTMP_URL", "rtmp://test/live/key")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
@@ -225,7 +225,7 @@ func TestLoadConfig(t *testing.T) {
 		outputs := `[{"resolution":"2k","framerate":60}]`
 		t.Setenv("STREAM_OUTPUTS", outputs)
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
@@ -244,7 +244,7 @@ func TestLoadConfig(t *testing.T) {
 	t.Run("Invalid STREAM_OUTPUTS JSON", func(t *testing.T) {
 		t.Setenv("STREAM_OUTPUTS", "not valid json")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		_, err := loadConfig(ctx)
@@ -256,7 +256,7 @@ func TestLoadConfig(t *testing.T) {
 	t.Run("STREAM_OUTPUTS Empty Array", func(t *testing.T) {
 		t.Setenv("STREAM_OUTPUTS", "[]")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		_, err := loadConfig(ctx)
@@ -268,7 +268,7 @@ func TestLoadConfig(t *testing.T) {
 	t.Run("Invalid Resolution In STREAM_OUTPUTS", func(t *testing.T) {
 		t.Setenv("STREAM_OUTPUTS", `[{"resolution":"4k"}]`)
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		_, err := loadConfig(ctx)
@@ -280,7 +280,7 @@ func TestLoadConfig(t *testing.T) {
 	t.Run("Missing Width/Height Without Resolution", func(t *testing.T) {
 		t.Setenv("STREAM_OUTPUTS", `[{"framerate":30}]`)
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		_, err := loadConfig(ctx)
@@ -293,7 +293,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("RESOLUTION", "invalid_resolution")
 		t.Setenv("STREAM_OUTPUTS", "")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
@@ -309,7 +309,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("FRAMERATE", "invalid_framerate")
 		t.Setenv("STREAM_OUTPUTS", "")
 
-		logger, _ := zap.NewDevelopment()
+		logger := slog.New(slog.DiscardHandler)
 		ctx := utils.SaveLoggerToContext(context.Background(), logger)
 
 		config, err := loadConfig(ctx)
