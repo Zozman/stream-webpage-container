@@ -3,16 +3,16 @@ package twitch
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/Zozman/stream-webpage-container/utils"
-	"go.uber.org/zap"
 )
 
 func testContext() context.Context {
-	logger, _ := zap.NewDevelopment()
+	logger := slog.New(slog.DiscardHandler)
 	return utils.SaveLoggerToContext(context.Background(), logger)
 }
 
@@ -40,9 +40,9 @@ func TestCallGoLiveAPI_Success(t *testing.T) {
 		},
 		EncoderConfigurations: []GoLiveEncoderConfiguration{
 			{
-				Type:   "obs_x264",
-				Width:  1920,
-				Height: 1080,
+				Type:      "obs_x264",
+				Width:     1920,
+				Height:    1080,
 				Framerate: &GoLiveFramerate{Numerator: 60, Denominator: 1},
 				Settings: GoLiveEncoderSettings{
 					Bitrate:     6000,
@@ -52,9 +52,9 @@ func TestCallGoLiveAPI_Success(t *testing.T) {
 				},
 			},
 			{
-				Type:   "obs_x264",
-				Width:  1280,
-				Height: 720,
+				Type:      "obs_x264",
+				Width:     1280,
+				Height:    720,
 				Framerate: &GoLiveFramerate{Numerator: 60, Denominator: 1},
 				Settings: GoLiveEncoderSettings{
 					Bitrate:     3000,
@@ -64,9 +64,9 @@ func TestCallGoLiveAPI_Success(t *testing.T) {
 				},
 			},
 			{
-				Type:   "obs_x264",
-				Width:  852,
-				Height: 480,
+				Type:      "obs_x264",
+				Width:     852,
+				Height:    480,
 				Framerate: &GoLiveFramerate{Numerator: 30, Denominator: 1},
 				Settings: GoLiveEncoderSettings{
 					Bitrate:     1500,

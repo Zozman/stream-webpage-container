@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/Zozman/stream-webpage-container/utils"
-	"go.uber.org/zap"
 )
 
 const (
@@ -26,12 +26,12 @@ const (
 
 // GoLiveRequest is the POST body sent to Twitch's GetClientConfiguration endpoint.
 type GoLiveRequest struct {
-	Service       string            `json:"service"`
-	SchemaVersion string            `json:"schema_version"`
-	Authentication string           `json:"authentication"`
-	Client        GoLiveClient      `json:"client"`
-	Capabilities  GoLiveCapabilities `json:"capabilities"`
-	Preferences   GoLivePreferences  `json:"preferences"`
+	Service        string             `json:"service"`
+	SchemaVersion  string             `json:"schema_version"`
+	Authentication string             `json:"authentication"`
+	Client         GoLiveClient       `json:"client"`
+	Capabilities   GoLiveCapabilities `json:"capabilities"`
+	Preferences    GoLivePreferences  `json:"preferences"`
 }
 
 type GoLiveClient struct {
@@ -95,9 +95,9 @@ type GoLivePreferences struct {
 	// Canvases is only populated when portrait mode is enabled. The API treats
 	// entries here as additional canvases beyond the primary (top-level) one.
 	// Each additional canvas must have height > width (portrait orientation).
-	Canvases               []GoLiveCanvas  `json:"canvases,omitempty"`
-	AudioSamplesPerSec      int            `json:"audio_samples_per_sec"`
-	AudioChannels           int            `json:"audio_channels"`
+	Canvases           []GoLiveCanvas `json:"canvases,omitempty"`
+	AudioSamplesPerSec int            `json:"audio_samples_per_sec"`
+	AudioChannels      int            `json:"audio_channels"`
 }
 
 type GoLiveCanvas struct {
@@ -115,10 +115,10 @@ type GoLiveFramerate struct {
 
 // GoLiveResponse is the parsed response from GetClientConfiguration.
 type GoLiveResponse struct {
-	Meta                   GoLiveMeta                   `json:"meta"`
-	Status                 GoLiveStatus                 `json:"status"`
-	IngestEndpoints        []GoLiveIngestEndpoint       `json:"ingest_endpoints"`
-	EncoderConfigurations  []GoLiveEncoderConfiguration `json:"encoder_configurations"`
+	Meta                  GoLiveMeta                   `json:"meta"`
+	Status                GoLiveStatus                 `json:"status"`
+	IngestEndpoints       []GoLiveIngestEndpoint       `json:"ingest_endpoints"`
+	EncoderConfigurations []GoLiveEncoderConfiguration `json:"encoder_configurations"`
 }
 
 type GoLiveMeta struct {
@@ -128,7 +128,7 @@ type GoLiveMeta struct {
 }
 
 type GoLiveStatus struct {
-	Result  string `json:"result"`
+	Result   string `json:"result"`
 	HTMLEnUS string `json:"html_en_us"`
 }
 
@@ -139,18 +139,18 @@ type GoLiveIngestEndpoint struct {
 }
 
 type GoLiveEncoderConfiguration struct {
-	Type      string                       `json:"type"`
-	Width     int                          `json:"width"`
-	Height    int                          `json:"height"`
-	Framerate *GoLiveFramerate             `json:"framerate,omitempty"`
-	Settings  GoLiveEncoderSettings        `json:"settings"`
+	Type      string                `json:"type"`
+	Width     int                   `json:"width"`
+	Height    int                   `json:"height"`
+	Framerate *GoLiveFramerate      `json:"framerate,omitempty"`
+	Settings  GoLiveEncoderSettings `json:"settings"`
 }
 
 type GoLiveEncoderSettings struct {
-	Bitrate    int    `json:"bitrate"`
+	Bitrate     int    `json:"bitrate"`
 	RateControl string `json:"rate_control"`
-	KeyintSec  int    `json:"keyint_sec"`
-	Profile    string `json:"profile"`
+	KeyintSec   int    `json:"keyint_sec"`
+	Profile     string `json:"profile"`
 }
 
 // GoLiveOptions configures the Go Live API request. Derived from STREAM_OUTPUTS
@@ -289,9 +289,9 @@ func callGoLiveAPIWithURL(ctx context.Context, streamKey string, opts GoLiveOpti
 	redactedBody, _ := json.Marshal(redactedReq)
 
 	logger.Debug("Calling Twitch Go Live API",
-		zap.String("url", apiURL),
-		zap.String("clientName", clientName),
-		zap.String("requestBody", string(redactedBody)))
+		slog.String("url", apiURL),
+		slog.String("clientName", clientName),
+		slog.String("requestBody", string(redactedBody)))
 
 	httpCtx, cancel := context.WithTimeout(ctx, GoLiveTimeout)
 	defer cancel()
@@ -315,8 +315,8 @@ func callGoLiveAPIWithURL(ctx context.Context, streamKey string, opts GoLiveOpti
 
 	if resp.StatusCode != http.StatusOK {
 		logger.Debug("Go Live API error response",
-			zap.Int("statusCode", resp.StatusCode),
-			zap.String("body", string(respBody)))
+			slog.Int("statusCode", resp.StatusCode),
+			slog.String("body", string(respBody)))
 		return nil, fmt.Errorf("Go Live API returned HTTP %d: %s", resp.StatusCode, string(respBody))
 	}
 
@@ -326,10 +326,10 @@ func callGoLiveAPIWithURL(ctx context.Context, streamKey string, opts GoLiveOpti
 	}
 
 	logger.Debug("Go Live API response received",
-		zap.String("status", goLiveResp.Status.Result),
-		zap.String("configId", goLiveResp.Meta.ConfigID),
-		zap.Int("numEncoders", len(goLiveResp.EncoderConfigurations)),
-		zap.Int("numEndpoints", len(goLiveResp.IngestEndpoints)))
+		slog.String("status", goLiveResp.Status.Result),
+		slog.String("configId", goLiveResp.Meta.ConfigID),
+		slog.Int("numEncoders", len(goLiveResp.EncoderConfigurations)),
+		slog.Int("numEndpoints", len(goLiveResp.IngestEndpoints)))
 
 	if goLiveResp.Status.Result == "error" {
 		msg := goLiveResp.Status.HTMLEnUS

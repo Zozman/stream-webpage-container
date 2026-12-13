@@ -1,12 +1,13 @@
 package utils
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
-
-	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
 )
 
 // Reset the logger singleton for testing
@@ -29,17 +30,52 @@ func TestGetLogger(t *testing.T) {
 			t.Fatal("Expected logger to be non-nil")
 		}
 	})
+
+	t.Run("Logger Is A Singleton", func(t *testing.T) {
+		resetLogger()
+
+		if GetLogger() != GetLogger() {
+			t.Error("Expected GetLogger to return the same instance on subsequent calls")
+		}
+	})
+}
+
+func TestParseLogLevel(t *testing.T) {
+	tests := map[string]slog.Level{
+		"debug":   slog.LevelDebug,
+		"DEBUG":   slog.LevelDebug,
+		"info":    slog.LevelInfo,
+		"warn":    slog.LevelWarn,
+		"warning": slog.LevelWarn,
+		"error":   slog.LevelError,
+		"dpanic":  slog.LevelError,
+		"panic":   slog.LevelError,
+		"fatal":   slog.LevelError,
+		"invalid": slog.LevelInfo,
+		"":        slog.LevelInfo,
+	}
+	for input, expected := range tests {
+		if got := parseLogLevel(input); got != expected {
+			t.Errorf("parseLogLevel(%q) = %v, expected %v", input, got, expected)
+		}
+	}
 }
 
 func TestInitializeLogger(t *testing.T) {
-	t.Run("Default Logger", func(t *testing.T) {
-		logger, err := initializeLogger()
+	ctx := context.Background()
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
+	t.Run("Default Logger", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := initializeLogger(&buf)
+
 		if logger == nil {
 			t.Fatal("Expected logger to be non-nil")
+		}
+		if logger.Enabled(ctx, slog.LevelDebug) {
+			t.Error("Expected default logger to be disabled for debug level")
+		}
+		if !logger.Enabled(ctx, slog.LevelInfo) {
+			t.Error("Expected default logger to be enabled for info level")
 		}
 	})
 
@@ -47,15 +83,9 @@ func TestInitializeLogger(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "debug")
 		t.Setenv("LOG_FORMAT", "json")
 
-		logger, err := initializeLogger()
+		logger := initializeLogger(&bytes.Buffer{})
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if logger == nil {
-			t.Fatal("Expected logger to be non-nil")
-		}
-		if !logger.Core().Enabled(zapcore.DebugLevel) {
+		if !logger.Enabled(ctx, slog.LevelDebug) {
 			t.Error("Expected logger to be enabled for debug level")
 		}
 	})
@@ -64,15 +94,12 @@ func TestInitializeLogger(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "invalid_level")
 		t.Setenv("LOG_FORMAT", "json")
 
-		logger, err := initializeLogger()
+		logger := initializeLogger(&bytes.Buffer{})
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if !logger.Core().Enabled(zapcore.InfoLevel) {
+		if !logger.Enabled(ctx, slog.LevelInfo) {
 			t.Error("Expected logger to default to info level for invalid log level")
 		}
-		if logger.Core().Enabled(zapcore.DebugLevel) {
+		if logger.Enabled(ctx, slog.LevelDebug) {
 			t.Error("Expected logger to be disabled for debug level when defaulting to info")
 		}
 	})
@@ -81,13 +108,12 @@ func TestInitializeLogger(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "info")
 		t.Setenv("LOG_FORMAT", "console")
 
-		logger, err := initializeLogger()
+		var buf bytes.Buffer
+		initializeLogger(&buf).Info("hello", slog.String("key", "value"))
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if logger == nil {
-			t.Fatal("Expected logger to be non-nil")
+		out := buf.String()
+		if !strings.Contains(out, "msg=hello") || !strings.Contains(out, "key=value") {
+			t.Errorf("Expected text formatted output, got %q", out)
 		}
 	})
 
@@ -95,13 +121,15 @@ func TestInitializeLogger(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "info")
 		t.Setenv("LOG_FORMAT", "json")
 
-		logger, err := initializeLogger()
+		var buf bytes.Buffer
+		initializeLogger(&buf).Info("hello", slog.String("key", "value"))
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
+		var record map[string]any
+		if err := json.Unmarshal(buf.Bytes(), &record); err != nil {
+			t.Fatalf("Expected JSON output, got %q: %v", buf.String(), err)
 		}
-		if logger == nil {
-			t.Fatal("Expected logger to be non-nil")
+		if record["msg"] != "hello" || record["key"] != "value" {
+			t.Errorf("Unexpected JSON record: %v", record)
 		}
 	})
 
@@ -109,13 +137,11 @@ func TestInitializeLogger(t *testing.T) {
 		t.Setenv("LOG_LEVEL", "info")
 		t.Setenv("LOG_FORMAT", "invalid_format")
 
-		logger, err := initializeLogger()
+		var buf bytes.Buffer
+		initializeLogger(&buf).Info("hello")
 
-		if err != nil {
-			t.Fatalf("Expected no error, got %v", err)
-		}
-		if logger == nil {
-			t.Fatal("Expected logger to be non-nil when using invalid format")
+		if !json.Valid(buf.Bytes()) {
+			t.Errorf("Expected JSON output for invalid format, got %q", buf.String())
 		}
 	})
 }
@@ -126,17 +152,9 @@ func TestGetLoggerFromContext(t *testing.T) {
 	})
 
 	t.Run("Logger Found In Context", func(t *testing.T) {
-		// Create a test logger
-		testLogger, err := zap.NewDevelopment()
-		if err != nil {
-			t.Fatalf("Failed to create test logger: %v", err)
-		}
+		testLogger := slog.New(slog.DiscardHandler)
 
-		// Save logger to context
-		ctx := context.Background()
-		ctx = SaveLoggerToContext(ctx, testLogger)
-
-		// Retrieve logger from context
+		ctx := SaveLoggerToContext(context.Background(), testLogger)
 		retrievedLogger := GetLoggerFromContext(ctx)
 
 		if retrievedLogger != testLogger {
@@ -146,57 +164,78 @@ func TestGetLoggerFromContext(t *testing.T) {
 
 	t.Run("Logger Not Found In Context Falls Back To Global", func(t *testing.T) {
 		resetLogger()
-		ctx := context.Background()
 
-		// Initialize global logger first
-		globalLogger := GetLogger()
+		retrievedLogger := GetLoggerFromContext(context.Background())
 
-		// Try to get logger from empty context
-		retrievedLogger := GetLoggerFromContext(ctx)
-
-		if retrievedLogger != globalLogger {
+		if retrievedLogger != GetLogger() {
 			t.Error("Expected to fallback to global logger when not found in context")
 		}
 	})
 }
 
 func TestSaveLoggerToContext(t *testing.T) {
-	t.Run("Logger Saved To Context Successfully", func(t *testing.T) {
-		// Create a test logger
-		testLogger, err := zap.NewDevelopment()
-		if err != nil {
-			t.Fatalf("Failed to create test logger: %v", err)
-		}
-
-		ctx := context.Background()
-		newCtx := SaveLoggerToContext(ctx, testLogger)
-
-		// Verify the logger was saved by retrieving it
-		retrievedLogger := GetLoggerFromContext(newCtx)
-
-		if retrievedLogger != testLogger {
-			t.Error("Expected to retrieve the same logger that was saved to context")
-		}
-	})
-
 	t.Run("Context Is Not Modified In Place", func(t *testing.T) {
-		// Create a test logger
-		testLogger, err := zap.NewDevelopment()
-		if err != nil {
-			t.Fatalf("Failed to create test logger: %v", err)
-		}
+		testLogger := slog.New(slog.DiscardHandler)
 
 		originalCtx := context.Background()
 		newCtx := SaveLoggerToContext(originalCtx, testLogger)
 
-		// Verify original context doesn't have the logger
 		if originalCtx.Value(loggerKey) != nil {
 			t.Error("Expected original context to remain unmodified")
 		}
-
-		// Verify new context has the logger
 		if newCtx.Value(loggerKey) != testLogger {
 			t.Error("Expected new context to contain the logger")
+		}
+	})
+}
+
+func TestLogWriter(t *testing.T) {
+	newWriter := func() (*LogWriter, *bytes.Buffer) {
+		var buf bytes.Buffer
+		l := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		return &LogWriter{Logger: l, Level: slog.LevelDebug}, &buf
+	}
+
+	t.Run("Logs Each Complete Line", func(t *testing.T) {
+		w, buf := newWriter()
+
+		w.Write([]byte("first line\nsecond "))
+		w.Write([]byte("line\n"))
+
+		out := buf.String()
+		if strings.Count(out, "\n") != 2 {
+			t.Fatalf("Expected 2 log records, got %q", out)
+		}
+		if !strings.Contains(out, `msg="first line"`) || !strings.Contains(out, `msg="second line"`) {
+			t.Errorf("Unexpected output: %q", out)
+		}
+		if !strings.Contains(out, "level=DEBUG") {
+			t.Errorf("Expected debug level records, got %q", out)
+		}
+	})
+
+	t.Run("Sync Flushes Partial Line", func(t *testing.T) {
+		w, buf := newWriter()
+
+		w.Write([]byte("partial"))
+		if buf.Len() != 0 {
+			t.Fatalf("Expected no output before sync, got %q", buf.String())
+		}
+
+		w.Sync()
+		if !strings.Contains(buf.String(), "msg=partial") {
+			t.Errorf("Expected partial line after sync, got %q", buf.String())
+		}
+	})
+
+	t.Run("Skips Empty Lines", func(t *testing.T) {
+		w, buf := newWriter()
+
+		w.Write([]byte("\n\r\n"))
+		w.Sync()
+
+		if buf.Len() != 0 {
+			t.Errorf("Expected no output for empty lines, got %q", buf.String())
 		}
 	})
 }

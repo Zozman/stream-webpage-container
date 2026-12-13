@@ -240,7 +240,7 @@ Tips:
       - `json`
       - `console`
    - Default: `json`
-   - Sets the format for logs printed.
+   - Sets the format for logs printed.  `json` uses Go's [`slog.JSONHandler`](https://pkg.go.dev/log/slog#JSONHandler) and `console` uses [`slog.TextHandler`](https://pkg.go.dev/log/slog#TextHandler).
 - `LOG_LEVEL`
    - Enum
       - `debug`
@@ -248,11 +248,8 @@ Tips:
       - `warn`
       - `warning`
       - `error`
-      - `dpanic`
-      - `panic`
-      - `fatal`
    - Default: `info`
-   - Level of logs that are printed.  Defined by [`zap` log levels](https://pkg.go.dev/go.uber.org/zap/zapcore#Level).
+   - Level of logs that are printed.  Defined by [`slog` log levels](https://pkg.go.dev/log/slog#Level).  The legacy values `dpanic`, `panic`, and `fatal` are still accepted and treated as `error`.
 - `PORT`
    - String
    - Default: `8080`
