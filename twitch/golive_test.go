@@ -3,12 +3,12 @@ package twitch
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/Zozman/stream-webpage-container/utils"
-	"log/slog"
 )
 
 func testContext() context.Context {

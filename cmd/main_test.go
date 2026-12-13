@@ -3,12 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
 	"testing"
-
-	"log/slog"
 
 	"github.com/Zozman/stream-webpage-container/utils"
 )

@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/Zozman/stream-webpage-container/utils"
-	"log/slog"
 )
 
 const (
